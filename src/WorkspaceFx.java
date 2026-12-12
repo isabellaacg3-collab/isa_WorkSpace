@@ -1,29 +1,32 @@
 import javafx.application.Application;
 import javafx.scene.Scene;
-import javafx.scene.control.Label;
+import javafx.scene.control.*;
 import javafx.geometry.Pos;
-import javafx.scene.control.Button;
+import javafx.beans.property.ObjectProperty;
+import javafx.beans.property.SimpleObjectProperty;
+import javafx.scene.layout.BorderPane;
+import javafx.scene.layout.ColumnConstraints;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.RowConstraints;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
-import javafx.scene.control.ListView;
+
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.sql.SQLException;
-import javafx.scene.control.ListCell;
+
 import javafx.scene.layout.HBox;
 import java.io.IOException;
 import java.nio.file.InvalidPathException;
 import javafx.stage.FileChooser;
 import java.io.File;
-import javafx.scene.control.TextInputDialog;
 import java.util.List;
-import javafx.scene.control.MenuButton;
-import javafx.scene.control.MenuItem;
+
 import javafx.stage.DirectoryChooser;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.net.URISyntaxException;
-import javafx.scene.control.Alert;
-import javafx.scene.control.ButtonType;
+
 import javafx.scene.layout.Priority;
 import javafx.beans.binding.Bindings;
 
@@ -35,8 +38,8 @@ public class WorkspaceFx extends Application {
 
         Label label = new Label();
         Button button = new Button("刷新工作区");
-        ListView<String> workspaceList = new ListView<>();
-        workspaceList.setPrefHeight(180);
+        ComboBox<String> workspaceList = new ComboBox<>();
+        workspaceList.setPrefWidth(200);
         button.setOnAction(event -> {
             if (!Files.isRegularFile(databaseFile)) {
                 label.setText("找不到 workspace.db，请检查工作目录");
@@ -65,7 +68,7 @@ public class WorkspaceFx extends Application {
 
         ListView<Asset> assetList = new ListView<>();
         assetList.setMinHeight(0);
-        assetList.setPrefHeight(0);
+        assetList.setMinWidth(0);
         VBox.setVgrow(assetList, Priority.ALWAYS);
         assetList.setCellFactory(list -> new ListCell<Asset>() {
             @Override
@@ -75,26 +78,19 @@ public class WorkspaceFx extends Application {
             }
         });
 
-        ListView<Asset> boundFolderList = new ListView<>();
-
-        boundFolderList.setCellFactory(list -> {
-            ListCell<Asset> cell = assetList.getCellFactory().call(list);
-            cell.setPrefWidth(0);
-            return cell;
-        });
-
-        boundFolderList.setPlaceholder(new Label("未绑定目录"));
-        boundFolderList.setPrefWidth(0);
-
-        boundFolderList.setFixedCellSize(20);
-        boundFolderList.setMinHeight(24);
-        boundFolderList.setPrefHeight(24);
-        boundFolderList.setMaxHeight(24);
+        Path workspaceRoot = databaseFile.getParent();
+        AssetPreview resourcePreview = new AssetPreview(workspaceRoot, "请选择资源");
+        AssetPreview boundPage = new AssetPreview(workspaceRoot, "请选择工作区");
+        ObjectProperty<Asset> boundFolder = new SimpleObjectProperty<>();
+        assetList.getSelectionModel().selectedItemProperty()
+                .addListener((observable, previous, selected) -> resourcePreview.showAsset(selected));
+        boundFolder.addListener((observable, previous, selected) -> boundPage.showAsset(selected));
 
         workspaceList.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldName, selectedName) -> {
                     assetList.getItems().clear();
-                    boundFolderList.getItems().clear();
+                    boundFolder.set(null);
+                    boundPage.setEmptyMessage(selectedName == null ? "请选择工作区" : "当前工作区尚未绑定目录，请点击“指定目录”。");
                     if (selectedName == null) {
                         return;
                     }
@@ -102,10 +98,7 @@ public class WorkspaceFx extends Application {
                     try {
                         int workspaceId = database.findWorkspaceId(selectedName);
                         assetList.getItems().setAll(database.findWorkspaceAssets(workspaceId));
-                        Asset boundAsset = database.findBoundAsset(workspaceId);
-                        if (boundAsset != null) {
-                            boundFolderList.getItems().setAll(boundAsset);
-                        }
+                        boundFolder.set(database.findBoundAsset(workspaceId));
                         int assetCount = assetList.getItems().size();
 
                         label.setText(selectedName + " 有 " + assetCount + " 项资源");
@@ -323,40 +316,56 @@ public class WorkspaceFx extends Application {
             });
         });
 
-        Button renameAssetButton = new Button("重命名资源");
-        renameAssetButton.disableProperty().bind(
-                assetList.getSelectionModel().selectedItemProperty().isNull()
-        );
-        renameAssetButton.setOnAction(event -> {
-            Asset asset = assetList.getSelectionModel().getSelectedItem();
+        BiConsumer<Asset, String> renameAsset = (asset, target) -> {
             TextInputDialog dialog = new TextInputDialog(asset.getName());
-
             dialog.initOwner(stage);
-            dialog.setTitle("重命名资源");
+            dialog.setTitle("重命名" + target);
             dialog.setHeaderText(null);
             dialog.setContentText("名称");
 
             dialog.showAndWait().ifPresent(text -> {
                 String newName = text.strip();
                 if (newName.isEmpty()) {
-                    label.setText("资源名称不可为空");
+                    label.setText(target + "名称不可为空");
                     return;
                 }
 
                 try {
                     int assetId = database.findAssetId(asset.getPath());
-                    if (database.renameAsset(assetId, newName) == 1) {
-                        asset.setName(newName);
-                        assetList.refresh();
-                        label.setText("已重命名 " + newName);
-                    } else {
-                        label.setText("找不到要重命名的资源");
+                    if (database.renameAsset(assetId, newName) != 1) {
+                        label.setText("找不到要重命名的" + target);
+                        return;
                     }
+
+                    // 同一路径在资源列表和绑定目录中共用一条资源记录。
+                    for (Asset entry : assetList.getItems()) {
+                        if (entry.getPath().equals(asset.getPath())) {
+                            entry.setName(newName);
+                        }
+                    }
+                    assetList.refresh();
+                    Asset selected = assetList.getSelectionModel().getSelectedItem();
+                    if (selected != null && selected.getPath().equals(asset.getPath())) {
+                        resourcePreview.showAsset(selected);
+                    }
+                    Asset bound = boundFolder.get();
+                    if (bound != null && bound.getPath().equals(asset.getPath())) {
+                        bound.setName(newName);
+                        boundPage.showAsset(bound);
+                    }
+                    label.setText("已重命名 " + newName);
                 } catch (SQLException exception) {
                     label.setText("重命名失败：" + exception.getMessage());
                 }
             });
-        });
+        };
+
+        Button renameAssetButton = new Button("重命名资源");
+        renameAssetButton.disableProperty().bind(
+                assetList.getSelectionModel().selectedItemProperty().isNull()
+        );
+        renameAssetButton.setOnAction(event ->
+                renameAsset.accept(assetList.getSelectionModel().getSelectedItem(), "资源"));
 
         Button removeButton = new Button("移除关联");
         removeButton.disableProperty().bind(
@@ -396,72 +405,6 @@ public class WorkspaceFx extends Application {
             }
         });
 
-        Label previewLabel = new Label("请选择资源");
-        previewLabel.setWrapText(true);
-        ListView<String> directoryList = new ListView<>();
-        directoryList.setPrefHeight(120);
-        directoryList.setMaxHeight(120);
-        directoryList.setMinHeight(0);
-        directoryList.setVisible(false);
-        directoryList.managedProperty().bind(directoryList.visibleProperty());
-        VBox previewPane = new VBox(6, new Label("预览"), previewLabel, directoryList);
-        previewPane.setPrefWidth(320);
-        Consumer<Asset> showPreview = selectedAsset -> {
-            directoryList.getItems().clear();
-            directoryList.setVisible(false);
-
-            if (selectedAsset == null) {
-                previewLabel.setText("请选择资源");
-                return;
-            }
-            Path path = selectedAsset.resolvePath(databaseFile.getParent()).toAbsolutePath().normalize();
-            if(!Files.exists(path)){
-                previewLabel.setText("路径不存在或无法访问");
-            } else if (Files.isDirectory(path)) {
-                previewLabel.setText("名称：" + selectedAsset.getName()
-                        + "\n路径：" + path
-                        + "\n类型：文件夹");
-
-                directoryList.setVisible(true);
-                directoryList.setPlaceholder(new Label("空文件夹"));
-
-                try (var children = Files.list(path)) {
-                    directoryList.getItems().setAll(
-                            children.map(entry -> entry.getFileName().toString()).toList()
-                    );
-                } catch (IOException | java.io.UncheckedIOException exception) {
-                    directoryList.setPlaceholder(new Label("无法读取目录内容"));
-                }
-            }else {
-                String fileName = path.getFileName().toString();
-                String type = "文件";
-                int dot = fileName.lastIndexOf('.');
-                if(dot > 0 && dot < fileName.length() - 1){
-                    type = fileName.substring(dot);
-                }
-                previewLabel.setText("名称：" + selectedAsset.getName()
-                        + "\n路径：" + path
-                        + "\n类型：" + type
-                );
-            }
-        };
-
-        assetList.getSelectionModel().selectedItemProperty()
-                .addListener((observable, oldAsset, selectedAsset) -> {
-                    if (selectedAsset != null) {
-                        boundFolderList.getSelectionModel().clearSelection();
-                    }
-                    showPreview.accept(selectedAsset);
-                });
-
-        boundFolderList.getSelectionModel().selectedItemProperty()
-                .addListener((observable, oldAsset, selectedAsset) -> {
-                    if (selectedAsset != null) {
-                        assetList.getSelectionModel().clearSelection();
-                    }
-                    showPreview.accept(selectedAsset);
-                });
-
         Button openAgentButton = new Button("启动全局Agent");
         openAgentButton.setOnAction(event -> {
             Path scriptPath = findAgentScript(databaseFile.getParent());
@@ -480,10 +423,10 @@ public class WorkspaceFx extends Application {
 
         Button openBoundAgentButton = new Button("从绑定工作区启动Agent");
         openBoundAgentButton.disableProperty().bind(
-                Bindings.isEmpty(boundFolderList.getItems())
+                boundFolder.isNull()
         );
         openBoundAgentButton.setOnAction(event -> {
-            Asset boundAsset = boundFolderList.getItems().get(0);
+            Asset boundAsset = boundFolder.get();
 
             try {
                 Path scriptPath = findAgentScript(databaseFile.getParent());
@@ -526,18 +469,18 @@ public class WorkspaceFx extends Application {
             }
         });
 
-        HBox actionsUp = new HBox(12,
+        HBox workspaceActions = new HBox(12,
+                new Label("当前工作区："),
+                workspaceList,
                 button,
                 createButton,
                 renameButton,
                 deleteWorkspaceButton,
-                openAgentButton,
-                openBoundAgentButton
+                openAgentButton
         );
-        actionsUp.setAlignment(Pos.CENTER_LEFT);
+        workspaceActions.setAlignment(Pos.CENTER_LEFT);
 
-
-        HBox actionsDown = new HBox(12,
+        HBox resourceActions = new HBox(12,
                 chooseButton,
                 openButton,
                 locateButton,
@@ -545,19 +488,18 @@ public class WorkspaceFx extends Application {
                 removeButton,
                 openResourceAgentButton
         );
-        actionsDown.setAlignment(Pos.CENTER_LEFT);
+        resourceActions.setAlignment(Pos.CENTER_LEFT);
 
-        //绑定工作区
-        MenuItem chooseBoundFolderItem = new MenuItem("指定目录");
-        MenuItem openBoundFolderItem = new MenuItem("打开");
-        MenuItem renameBoundFolderItem = new MenuItem("重命名");
-        MenuItem unbindFolderItem = new MenuItem("解除绑定");
+        Button chooseBoundFolderButton = new Button("指定目录");
+        Button openBoundFolderButton = new Button("打开");
+        Button renameBoundFolderButton = new Button("重命名");
+        Button unbindFolderButton = new Button("解除绑定");
 
-        openBoundFolderItem.disableProperty().bind(
-                Bindings.isEmpty(boundFolderList.getItems())
+        openBoundFolderButton.disableProperty().bind(
+                boundFolder.isNull()
         );
-        openBoundFolderItem.setOnAction(event -> {
-            Asset boundAsset = boundFolderList.getItems().get(0);
+        openBoundFolderButton.setOnAction(event -> {
+            Asset boundAsset = boundFolder.get();
 
             try {
                 boundAsset.open(databaseFile.getParent());
@@ -567,69 +509,32 @@ public class WorkspaceFx extends Application {
             }
         });
 
-        renameBoundFolderItem.disableProperty().bind(
-                Bindings.isEmpty(boundFolderList.getItems())
+        renameBoundFolderButton.disableProperty().bind(
+                boundFolder.isNull()
         );
-        renameBoundFolderItem.setOnAction(event -> {
-            Asset asset = boundFolderList.getItems().get(0);
-            TextInputDialog dialog = new TextInputDialog(asset.getName());
+        renameBoundFolderButton.setOnAction(event -> renameAsset.accept(boundFolder.get(), "绑定目录"));
 
-            dialog.initOwner(stage);
-            dialog.setTitle("重命名绑定目录");
-            dialog.setHeaderText(null);
-            dialog.setContentText("名称");
-
-            dialog.showAndWait().ifPresent(text -> {
-                String newName = text.strip();
-                if (newName.isEmpty()) {
-                    label.setText("目录名称不可为空");
-                    return;
-                }
-
-                try {
-                    int assetId = database.findAssetId(asset.getPath());
-                    if (database.renameAsset(assetId, newName) == 1) {
-                        button.fire();
-                        label.setText("已重命名 " + newName);
-                    } else {
-                        label.setText("找不到要重命名的目录");
-                    }
-                } catch (SQLException exception) {
-                    label.setText("重命名失败：" + exception.getMessage());
-                }
-            });
-        });
-
-        unbindFolderItem.disableProperty().bind(
-                Bindings.isEmpty(boundFolderList.getItems())
+        unbindFolderButton.disableProperty().bind(
+                boundFolder.isNull()
         );
-        unbindFolderItem.setOnAction(event -> {
+        unbindFolderButton.setOnAction(event -> {
             String workspaceName =
                     workspaceList.getSelectionModel().getSelectedItem();
 
             try {
                 int workspaceId = database.findWorkspaceId(workspaceName);
                 database.unbindFolder(workspaceId);
-
-                button.fire();
+                boundFolder.set(null);
                 label.setText("已解除绑定");
             } catch (SQLException exception) {
                 label.setText("解除绑定失败：" + exception.getMessage());
             }
         });
 
-        MenuButton boundFolderMenu = new MenuButton(
-                "操作", null,
-                chooseBoundFolderItem,
-                openBoundFolderItem,
-                renameBoundFolderItem,
-                unbindFolderItem
-        );
-
-        chooseBoundFolderItem.disableProperty().bind(
+        chooseBoundFolderButton.disableProperty().bind(
                 workspaceList.getSelectionModel().selectedItemProperty().isNull()
         );
-        chooseBoundFolderItem.setOnAction(event -> {
+        chooseBoundFolderButton.setOnAction(event -> {
             String workspaceName = workspaceList.getSelectionModel().getSelectedItem();
 
             DirectoryChooser chooser = new DirectoryChooser();
@@ -663,34 +568,156 @@ public class WorkspaceFx extends Application {
                     : fileName.toString();
 
             try {
+                int workspaceId = database.findWorkspaceId(workspaceName);
                 database.bindFolder(workspaceName, assetName, storedPath);
-                button.fire();
+                boundFolder.set(null);
+                boundFolder.set(database.findBoundAsset(workspaceId));
                 label.setText("已绑定目录：" + selectedPath);
             } catch (SQLException exception) {
                 label.setText("绑定失败：" + exception.getMessage());
             }
         });
 
-        HBox boundFolderRow = new HBox(6, boundFolderList, boundFolderMenu);
-        boundFolderRow.setAlignment(Pos.CENTER_LEFT);
-        HBox.setHgrow(boundFolderList, Priority.ALWAYS);
+        HBox boundActions = new HBox(12, chooseBoundFolderButton, openBoundFolderButton,
+                renameBoundFolderButton, unbindFolderButton, openBoundAgentButton);
+        boundActions.setAlignment(Pos.CENTER_LEFT);
 
-        VBox resourceColumn = new VBox(6, new Label("绑定工作区"),boundFolderRow, new Label("资源"), assetList);
-        HBox lists = new HBox(12,
-                new VBox(6, new Label("工作区"), workspaceList),
-                resourceColumn,
-                previewPane
-        );
+        VBox resourceColumn = new VBox(6, new Label("资源列表"), assetList);
+        resourceColumn.setMinWidth(0);
+        VBox previewColumn = new VBox(6, new Label("预览"), resourcePreview);
+        previewColumn.setMinWidth(0);
+        VBox.setVgrow(resourcePreview, Priority.ALWAYS);
 
-        VBox root = new VBox(12, actionsUp, lists, actionsDown,label);
-        root.setAlignment(Pos.CENTER);
-        Scene scene = new Scene(root, 854, 480);
+        GridPane resourcePage = new GridPane();
+        resourcePage.setHgap(12);
+        ColumnConstraints listColumn = new ColumnConstraints();
+        listColumn.setPercentWidth(30);
+        ColumnConstraints detailsColumn = new ColumnConstraints();
+        detailsColumn.setPercentWidth(70);
+        resourcePage.getColumnConstraints().addAll(listColumn, detailsColumn);
+        RowConstraints row = new RowConstraints();
+        row.setPercentHeight(100);
+        resourcePage.getRowConstraints().add(row);
+        resourcePage.addRow(0, resourceColumn, previewColumn);
+
+        GitPage gitPage = new GitPage();
+        gitPage.setWorkDir(null);
+        boundFolder.addListener((observable, previous, selected) -> {
+            if (selected == null) {
+                gitPage.setWorkDir(null);
+            } else {
+                Path workDir = selected.resolvePath(databaseFile.getParent());
+                gitPage.setWorkDir(workDir);
+            }
+        });
+        Button resourcePageButton = new Button("资源管理");
+        Button boundPageButton = new Button("本地绑定");
+        Button gitPageButton = new Button("Git");
+        for (Button navigationButton : List.of(resourcePageButton, boundPageButton, gitPageButton)) {
+            navigationButton.setMaxWidth(Double.MAX_VALUE);
+        }
+        VBox navigation = new VBox(12, resourcePageButton, boundPageButton, gitPageButton);
+
+        BorderPane content = new BorderPane();
+        content.setTop(resourceActions);
+        content.setCenter(resourcePage);
+
+        BorderPane root = new BorderPane();
+        root.setTop(workspaceActions);
+        root.setLeft(navigation);
+        root.setCenter(content);
+        root.setBottom(label);
+
+        resourcePageButton.setOnAction(event -> {
+            content.setTop(resourceActions);
+            content.setCenter(resourcePage);
+        });
+        boundPageButton.setOnAction(event -> {
+            content.setTop(boundActions);
+            content.setCenter(boundPage);
+        });
+        gitPageButton.setOnAction(event -> {
+            content.setTop(gitPage.getActions());
+            content.setCenter(gitPage);
+        });
+
+        Scene scene = new Scene(root, 1280, 720);
 
         stage.setTitle("isa Workspace");
         stage.setScene(scene);
         stage.show();
         button.fire();
     }
+
+    private static class AssetPreview extends VBox {
+        private final Path root;
+        private String emptyMessage;
+        private final Label details = new Label();
+        private final ListView<String> entries = new ListView<>();
+
+        AssetPreview(Path root, String emptyMessage) {
+            super(6);
+            this.root = root;
+            this.emptyMessage = emptyMessage;
+            details.setWrapText(true);
+            details.setMinWidth(0);
+            entries.setMinHeight(0);
+            entries.setMinWidth(0);
+            entries.managedProperty().bind(entries.visibleProperty());
+            VBox.setVgrow(entries, Priority.ALWAYS);
+            getChildren().addAll(details, entries);
+            showAsset(null);
+        }
+
+        void setEmptyMessage(String message) {
+            emptyMessage = message;
+            showAsset(null);
+        }
+
+        void showAsset(Asset asset) {
+            entries.getItems().clear();
+            entries.setVisible(false);
+            if (asset == null) {
+                details.setText(emptyMessage);
+                return;
+            }
+
+            Path path;
+            try {
+                path = asset.resolvePath(root).toAbsolutePath().normalize();
+            } catch (InvalidPathException exception) {
+                details.setText("名称：" + asset.getName() + "\n路径格式无效：" + asset.getPath());
+                return;
+            }
+
+            String info = "名称：" + asset.getName() + "\n路径：" + path;
+            if (!Files.exists(path)) {
+                details.setText(info + "\n路径不存在或无法访问");
+                return;
+            }
+            if (!Files.isDirectory(path)) {
+                String fileName = path.getFileName().toString();
+                int dot = fileName.lastIndexOf('.');
+                String type = dot > 0 && dot < fileName.length() - 1 ? fileName.substring(dot) : "文件";
+                details.setText(info + "\n类型：" + type);
+                return;
+            }
+
+            Path folderName = path.getFileName();
+            if (folderName != null && !folderName.toString().equals(asset.getName())) {
+                info += "\n目录名：" + folderName;
+            }
+            details.setText(info + "\n类型：文件夹");
+            entries.setVisible(true);
+            entries.setPlaceholder(new Label("空文件夹"));
+            try (var children = Files.list(path)) {
+                entries.getItems().setAll(children.map(entry -> entry.getFileName().toString()).toList());
+            } catch (IOException | java.io.UncheckedIOException exception) {
+                entries.setPlaceholder(new Label("无法读取目录内容"));
+            }
+        }
+    }
+
     private static Path resolveWorkspaceRoot() throws URISyntaxException {
         Path codeLocation = Path.of(
                 WorkspaceFx.class.getProtectionDomain()
