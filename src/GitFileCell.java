@@ -27,7 +27,7 @@ public class GitFileCell extends ListCell<GitFileStatus> {
         }
         indexLabel.setText(String.valueOf(item.getIndexStatus()));
         workTreeLabel.setText(String.valueOf(item.getWorkTreeStatus()));
-        pathLabel.setText(item.getFilePath());
+        pathLabel.setText(item.getDisplayPath());
 
         indexLabel.setTextFill(getStatusColor(item.getIndexStatus()));
         workTreeLabel.setTextFill(getStatusColor(item.getWorkTreeStatus()));

@@ -1,2 +1,4 @@
-package PACKAGE_NAME;public enum GitPageMode {
+public enum GitPageMode {
+    BROWSE,
+    COMMIT_PREVIEW
 }
