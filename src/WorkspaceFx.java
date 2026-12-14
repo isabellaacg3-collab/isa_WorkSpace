@@ -5,9 +5,6 @@ import javafx.geometry.Pos;
 import javafx.beans.property.ObjectProperty;
 import javafx.beans.property.SimpleObjectProperty;
 import javafx.scene.layout.BorderPane;
-import javafx.scene.layout.ColumnConstraints;
-import javafx.scene.layout.GridPane;
-import javafx.scene.layout.RowConstraints;
 import javafx.scene.layout.VBox;
 import javafx.stage.Stage;
 
@@ -28,7 +25,9 @@ import java.util.function.Consumer;
 import java.net.URISyntaxException;
 
 import javafx.scene.layout.Priority;
+import javafx.scene.layout.Region;
 import javafx.beans.binding.Bindings;
+import javafx.concurrent.Task;
 
 public class WorkspaceFx extends Application {
     @Override
@@ -69,7 +68,6 @@ public class WorkspaceFx extends Application {
         ListView<Asset> assetList = new ListView<>();
         assetList.setMinHeight(0);
         assetList.setMinWidth(0);
-        VBox.setVgrow(assetList, Priority.ALWAYS);
         assetList.setCellFactory(list -> new ListCell<Asset>() {
             @Override
             protected void updateItem(Asset asset, boolean empty) {
@@ -80,17 +78,21 @@ public class WorkspaceFx extends Application {
 
         Path workspaceRoot = databaseFile.getParent();
         AssetPreview resourcePreview = new AssetPreview(workspaceRoot, "请选择资源");
-        AssetPreview boundPage = new AssetPreview(workspaceRoot, "请选择工作区");
+        AssetPreview boundDirectory = new AssetPreview(workspaceRoot, "请选择工作区");
+        AssetPreview boundPreview = new AssetPreview(workspaceRoot, "请选择文件或文件夹");
+        boundDirectory.entries.getSelectionModel().selectedItemProperty()
+                .addListener((observable, previous, selected) -> boundPreview.showPath(selected));
         ObjectProperty<Asset> boundFolder = new SimpleObjectProperty<>();
         assetList.getSelectionModel().selectedItemProperty()
                 .addListener((observable, previous, selected) -> resourcePreview.showAsset(selected));
-        boundFolder.addListener((observable, previous, selected) -> boundPage.showAsset(selected));
+        boundFolder.addListener((observable, previous, selected) -> boundDirectory.showDirectory(selected));
 
         workspaceList.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldName, selectedName) -> {
+                    assetList.getSelectionModel().clearSelection();
                     assetList.getItems().clear();
                     boundFolder.set(null);
-                    boundPage.setEmptyMessage(selectedName == null ? "请选择工作区" : "当前工作区尚未绑定目录，请点击“指定目录”。");
+                    boundDirectory.setEmptyMessage(selectedName == null ? "请选择工作区" : "当前工作区尚未绑定目录，请点击“指定目录”。");
                     if (selectedName == null) {
                         return;
                     }
@@ -351,7 +353,7 @@ public class WorkspaceFx extends Application {
                     Asset bound = boundFolder.get();
                     if (bound != null && bound.getPath().equals(asset.getPath())) {
                         bound.setName(newName);
-                        boundPage.showAsset(bound);
+                        boundDirectory.showDirectory(bound);
                     }
                     label.setText("已重命名 " + newName);
                 } catch (SQLException exception) {
@@ -582,23 +584,8 @@ public class WorkspaceFx extends Application {
                 renameBoundFolderButton, unbindFolderButton, openBoundAgentButton);
         boundActions.setAlignment(Pos.CENTER_LEFT);
 
-        VBox resourceColumn = new VBox(6, new Label("资源列表"), assetList);
-        resourceColumn.setMinWidth(0);
-        VBox previewColumn = new VBox(6, new Label("预览"), resourcePreview);
-        previewColumn.setMinWidth(0);
-        VBox.setVgrow(resourcePreview, Priority.ALWAYS);
-
-        GridPane resourcePage = new GridPane();
-        resourcePage.setHgap(12);
-        ColumnConstraints listColumn = new ColumnConstraints();
-        listColumn.setPercentWidth(30);
-        ColumnConstraints detailsColumn = new ColumnConstraints();
-        detailsColumn.setPercentWidth(70);
-        resourcePage.getColumnConstraints().addAll(listColumn, detailsColumn);
-        RowConstraints row = new RowConstraints();
-        row.setPercentHeight(100);
-        resourcePage.getRowConstraints().add(row);
-        resourcePage.addRow(0, resourceColumn, previewColumn);
+        SplitPane resourcePage = previewPage("资源列表", assetList, resourcePreview);
+        SplitPane boundPage = previewPage("绑定目录", boundDirectory, boundPreview);
 
         GitPage gitPage = new GitPage();
         gitPage.setWorkDir(null);
@@ -649,23 +636,52 @@ public class WorkspaceFx extends Application {
         button.fire();
     }
 
+    private static SplitPane previewPage(String title, Region list, AssetPreview preview) {
+        VBox left = new VBox(6, new Label(title), list);
+        VBox right = new VBox(6, new Label("预览"), preview);
+        left.setMinWidth(0);
+        right.setMinWidth(0);
+        VBox.setVgrow(list, Priority.ALWAYS);
+        VBox.setVgrow(preview, Priority.ALWAYS);
+        SplitPane page = new SplitPane(left, right);
+        page.setDividerPositions(0.3);
+        return page;
+    }
+
     private static class AssetPreview extends VBox {
         private final Path root;
         private String emptyMessage;
         private final Label details = new Label();
-        private final ListView<String> entries = new ListView<>();
+        private final ListView<Path> entries = new ListView<>();
+        private final TextArea textPreview = new TextArea();
+        private Task<String> currentTextTask;
 
         AssetPreview(Path root, String emptyMessage) {
             super(6);
             this.root = root;
             this.emptyMessage = emptyMessage;
+            setMinWidth(0);
+            setMinHeight(0);
             details.setWrapText(true);
+            entries.setCellFactory(list -> new ListCell<>() {
+                @Override
+                protected void updateItem(Path path, boolean empty) {
+                    super.updateItem(path, empty);
+                    setText(empty || path == null ? null : path.getFileName().toString());
+                }
+            });
             details.setMinWidth(0);
             entries.setMinHeight(0);
             entries.setMinWidth(0);
             entries.managedProperty().bind(entries.visibleProperty());
             VBox.setVgrow(entries, Priority.ALWAYS);
-            getChildren().addAll(details, entries);
+            textPreview.setEditable(false);
+            textPreview.setWrapText(true);
+            textPreview.setMinHeight(0);
+            textPreview.setMinWidth(0);
+            textPreview.managedProperty().bind(textPreview.visibleProperty());
+            VBox.setVgrow(textPreview,Priority.ALWAYS);
+            getChildren().addAll(details, entries,textPreview);
             showAsset(null);
         }
 
@@ -673,24 +689,90 @@ public class WorkspaceFx extends Application {
             emptyMessage = message;
             showAsset(null);
         }
+        private String readTextPreview(Path path) throws IOException {
+            long size = Files.size(path);
+            if (size > 1024 * 1024) {
+                return "文件过大，暂不支持预览";
+            }
 
-        void showAsset(Asset asset) {
+            return Files.readString(path);
+        }
+        private void loadTextPreview(Path path) {
+            Task<String> task = new Task<>() {
+                @Override
+                protected String call() throws Exception {
+                    return  readTextPreview(path);
+                }
+            };
+            currentTextTask = task;
+
+            task.setOnSucceeded(event -> {
+                if (task != currentTextTask) {
+                    return;
+                }
+
+                textPreview.setText(task.getValue());
+            });
+            task.setOnFailed(event -> {
+                if(task != currentTextTask){
+                    return;
+                }
+
+                textPreview.setText("无法读取文本：" + task.getException().getMessage());
+            });
+
+            Thread thread = new Thread(task);
+            thread.setDaemon(true);
+            thread.start();
+        }
+        private void clearPreview() {
+            if (currentTextTask != null) {
+                currentTextTask.cancel();
+            }
+            currentTextTask = null;
+            entries.getSelectionModel().clearSelection();
             entries.getItems().clear();
             entries.setVisible(false);
+            textPreview.clear();
+            textPreview.setVisible(false);
+            details.setText(emptyMessage);
+        }
+
+        void showDirectory(Asset asset) {
+            showAsset(asset, true);
+        }
+
+        void showAsset(Asset asset) {
+            showAsset(asset, false);
+        }
+
+        private void showAsset(Asset asset, boolean directoryOnly) {
+            clearPreview();
             if (asset == null) {
-                details.setText(emptyMessage);
                 return;
             }
-
-            Path path;
             try {
-                path = asset.resolvePath(root).toAbsolutePath().normalize();
+                Path path = asset.resolvePath(root).toAbsolutePath().normalize();
+                if (directoryOnly && !Files.isDirectory(path)) {
+                    details.setText("名称：" + asset.getName() + "\n路径：" + path
+                            + "\n绑定目录不存在、不是目录或无法访问");
+                    return;
+                }
+                showDetails(path, asset.getName());
             } catch (InvalidPathException exception) {
                 details.setText("名称：" + asset.getName() + "\n路径格式无效：" + asset.getPath());
-                return;
             }
+        }
 
-            String info = "名称：" + asset.getName() + "\n路径：" + path;
+        void showPath(Path path) {
+            clearPreview();
+            if (path != null) {
+                showDetails(path, path.getFileName().toString());
+            }
+        }
+
+        private void showDetails(Path path, String name) {
+            String info = "名称：" + name + "\n路径：" + path;
             if (!Files.exists(path)) {
                 details.setText(info + "\n路径不存在或无法访问");
                 return;
@@ -700,20 +782,25 @@ public class WorkspaceFx extends Application {
                 int dot = fileName.lastIndexOf('.');
                 String type = dot > 0 && dot < fileName.length() - 1 ? fileName.substring(dot) : "文件";
                 details.setText(info + "\n类型：" + type);
+                if (type.equalsIgnoreCase(".txt")) {
+                    textPreview.setVisible(true);
+                    textPreview.setText("正在加载文本内容……");
+                    loadTextPreview(path);
+                }
                 return;
             }
 
             Path folderName = path.getFileName();
-            if (folderName != null && !folderName.toString().equals(asset.getName())) {
+            if (folderName != null && !folderName.toString().equals(name)) {
                 info += "\n目录名：" + folderName;
             }
             details.setText(info + "\n类型：文件夹");
             entries.setVisible(true);
             entries.setPlaceholder(new Label("空文件夹"));
             try (var children = Files.list(path)) {
-                entries.getItems().setAll(children.map(entry -> entry.getFileName().toString()).toList());
+                entries.getItems().setAll(children.toList());
             } catch (IOException | java.io.UncheckedIOException exception) {
-                entries.setPlaceholder(new Label("无法读取目录内容"));
+                entries.setPlaceholder(new Label("无法读取目录内容，请检查访问权限"));
             }
         }
     }

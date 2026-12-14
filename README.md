@@ -1,6 +1,12 @@
-# isa Workspace V1 1.2
+# isa Workspace V1.2.1
 
-isa Workspace 是一个 Windows 桌面工作台，用于在移动 SSD 上组织工作区和本地文件、目录的关联。界面入口为 `WorkspaceFx`，工作区及资源索引存储在 SQLite 中。V1 的设计见 [移动工作区架构](doc/V1_Goal.txt)。
+isa Workspace 是一个 Windows 桌面工作台，用于在移动 SSD 上组织工作区和本地文件、目录的关联。界面入口为 `WorkspaceFx`，工作区及资源索引存储在 SQLite 中。V1 的设计见 [移动工作区架构](doc/V1/V1_Goal.txt)。
+
+## V1.2.1 更新
+
+Git 页面支持确认后初始化本地仓库，并可在出现所有权异常时临时信任已核实的仓库。资源管理和本地绑定均支持拖动分栏，单击一级条目即可预览文件夹或不超过 1 MiB 的 UTF-8 TXT 文件。
+
+大型目录枚举可能造成短暂卡顿。分栏比例在重启后重置。临时信任对仓库子目录可能无效，建议绑定仓库根目录。Markdown、Word 和 PDF 正文预览仍为候选功能。详见 [V1.2.1 功能与限制](doc/V1/1.2.1.txt)。
 
 ## 1.2 本地 Git 变更管理（已收官）
 
@@ -18,7 +24,7 @@ isa Workspace 是一个 Windows 桌面工作台，用于在移动 SSD 上组织�
 
 Push、Pull、Fetch 等远程功能延期至 V2。Agent 与 Git 联动保留为后续探索方向，例如审查变更、生成提交说明，并由用户确认提交。
 
-详见 [版本路线图](doc/1.1.1-1.2_roadmap.txt)。
+版本文档见 [1.1.1](doc/V1/1.1.1.txt)、[1.2](doc/V1/1.2.txt)、[1.3](doc/V1/1.3.txt)、[V2](doc/V2_Goal.txt)、[V3](doc/V3_Goal.txt) 和 [V4](doc/V4_Goal.txt)。
 
 ## 构建依赖（Windows x64）
 

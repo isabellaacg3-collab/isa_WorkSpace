@@ -17,16 +17,20 @@ public class GitPage extends BorderPane {
     private final Label repositoryLabel = new Label("仓库：未加载");
     private final Label branchLabel = new Label("分支：未加载");
     private final Button refreshButton = new Button("刷新");
+    private final Button initButton = new Button("新建仓库");
+    private final Button trustButton = new Button("信任此仓库");
     private final Button stageButton = new Button("暂存");
     private final Button unstageButton = new Button("取消暂存");
     private final TextField commitField = new TextField();
     private final Button previewButton = new Button("提交预览");
     private final Button commitButton = new Button("确认提交");
+    private final Button cancelConfirmButton = new Button("取消");
     private final ObservableList<GitFileStatus> allFiles = FXCollections.observableArrayList();
     private final FilteredList<GitFileStatus> visibleFiles = new FilteredList<>(allFiles);
     private final ListView<GitFileStatus> fileList = new ListView<>(visibleFiles);
     private final DiffView diffArea = new DiffView();
     private final HBox actions = new HBox(12);
+    private final HBox repositoryActions = new HBox(12);
     private final ComboBox<DiffMode> diffModeBox = new ComboBox<>();
     private DiffMode previousDiffMode = DiffMode.ALL;
     private Path workDir;
@@ -35,12 +39,20 @@ public class GitPage extends BorderPane {
     private final BooleanProperty writing = new SimpleBooleanProperty();
     private final BooleanProperty refreshing = new SimpleBooleanProperty();
     private final ObjectProperty<GitPageMode> pageMode = new SimpleObjectProperty<>(GitPageMode.BROWSE);
+    private final ObjectProperty<GitRepositoryState> repositoryState = new SimpleObjectProperty<>();
+    private final ObjectProperty<GitConfirmMode> confirmMode = new SimpleObjectProperty<>(GitConfirmMode.NONE);
     private String previewTree;
     private Task<GitStatus> currentTask;
     private Task<String> currentDiffTask;
     public GitPage(){
         actions.getChildren().addAll(
                 refreshButton,
+                initButton,
+                cancelConfirmButton,
+                trustButton,
+                repositoryActions
+        );
+        repositoryActions.getChildren().addAll(
                 stageButton,
                 unstageButton,
                 branchLabel,
@@ -49,6 +61,48 @@ public class GitPage extends BorderPane {
                 commitField,
                 previewButton,
                 commitButton
+        );
+        HBox.setHgrow(repositoryActions, Priority.ALWAYS);
+
+        initButton.visibleProperty().bind(
+                repositoryState.isEqualTo(GitRepositoryState.NOT_REPOSITORY)
+        );
+        initButton.managedProperty().bind(
+                initButton.visibleProperty()
+        );
+        initButton.textProperty().bind(
+                Bindings.when(confirmMode.isEqualTo(GitConfirmMode.INIT))
+                        .then("确认新建")
+                        .otherwise("新建仓库")
+        );
+
+        trustButton.visibleProperty().bind(
+                repositoryState.isEqualTo(GitRepositoryState.DUBIOUS_OWNERSHIP)
+        );
+        trustButton.managedProperty().bind(
+                trustButton.visibleProperty()
+        );
+        trustButton.disableProperty().bind(
+                writing.or(refreshing)
+        );
+        trustButton.textProperty().bind(
+                Bindings.when(confirmMode.isEqualTo(GitConfirmMode.TRUST))
+                .then("确认信任")
+                .otherwise("信任此仓库")
+);
+
+        repositoryActions.visibleProperty().bind(
+                repositoryState.isEqualTo(GitRepositoryState.READY)
+        );
+        repositoryActions.managedProperty().bind(
+                repositoryActions.visibleProperty()
+        );
+
+        cancelConfirmButton.visibleProperty().bind(
+                confirmMode.isNotEqualTo(GitConfirmMode.NONE)
+        );
+        cancelConfirmButton.managedProperty().bind(
+                cancelConfirmButton.visibleProperty()
         );
 
         commitField.setPromptText("请输入提交信息");
@@ -130,7 +184,29 @@ public class GitPage extends BorderPane {
         );
         fileList.disableProperty().bind(writing.or(refreshing));
         refreshButton.disableProperty().bind(writing.or(refreshing).or(noDirectory));
+        initButton.disableProperty().bind(writing.or(refreshing));
+        cancelConfirmButton.disableProperty().bind(writing.or(refreshing));
         refreshButton.setOnAction(event -> refresh());
+        cancelConfirmButton.setOnAction(event -> refresh());
+        trustButton.setOnAction(event -> {
+            if (confirmMode.get() != GitConfirmMode.TRUST) {
+                confirmMode.set(GitConfirmMode.TRUST);
+                repositoryLabel.setText(
+                        "仅信任来源可靠的仓库，本次信任仅在程序运行期间有效。\n" + workDir.toAbsolutePath().normalize()
+                );
+            } else {
+                GitService.trustRepository(workDir);
+                refresh();
+            }
+        });
+        initButton.setOnAction(event -> {
+            if (confirmMode.get() != GitConfirmMode.INIT) {
+                confirmMode.set(GitConfirmMode.INIT);
+                repositoryLabel.setText("确认在以下目录初始化 Git 仓库？\n" + workDir);
+            } else {
+                initRepository();
+            }
+        });
         stageButton.setOnAction(event -> changeStage(true));
         unstageButton.setOnAction(event -> changeStage(false));
         previewButton.setOnAction(event -> togglePreview());
@@ -163,9 +239,11 @@ public class GitPage extends BorderPane {
     private void clearRepository() {
         repositoryRoot = null;
         currentDiffTask = null;
+        repositoryState.set(null);
         diffArea.clear();
         allFiles.clear();
         branchLabel.setText("分支：未加载");
+        confirmMode.set(GitConfirmMode.NONE);
     }
     private void refresh() {
         refresh(null);
@@ -195,9 +273,14 @@ public class GitPage extends BorderPane {
             refreshing.set(false);
 
             GitStatus status = task.getValue();
-
-            if (status == null) {
-                repositoryLabel.setText("未能识别 Git 仓库");
+            GitRepositoryResult result = status.getRepositoryResult();
+            repositoryState.set(result.getState());
+            if (!result.isReady()) {
+                switch (result.getState()) {
+                    case NOT_REPOSITORY -> repositoryLabel.setText("当前目录尚未识别到 Git 仓库");
+                    case DUBIOUS_OWNERSHIP -> repositoryLabel.setText("仓库所有权异常，请检查 Git 信任配置");
+                    case ERROR -> repositoryLabel.setText("仓库识别失败" + result.getMessage());
+                }
             } else {
                 repositoryRoot = status.getRepositoryRoot();
                 if (errorMessage != null) {
@@ -336,6 +419,51 @@ public class GitPage extends BorderPane {
         }
 
         return hasStaged;
+    }
+    private void initRepository() {
+        if (writing.get()
+                || refreshing.get()
+                || workDir == null
+                || repositoryState.get() != GitRepositoryState.NOT_REPOSITORY
+                || confirmMode.get() != GitConfirmMode.INIT) {
+            return;
+        }
+
+        Path dir = workDir;
+        Task<GitStatus> sourceTask = currentTask;
+        Task<Void> task = new Task<>() {
+            @Override
+            protected Void call() throws Exception {
+                GitService.initRepository(dir);
+                return null;
+            }
+        };
+        writing.set(true);
+
+        task.setOnSucceeded(event -> {
+            writing.set(false);
+
+            if (sourceTask != currentTask) {
+                return;
+            }
+
+            refresh();
+        });
+        task.setOnFailed(event -> {
+            writing.set(false);
+
+            if (sourceTask != currentTask) {
+                return;
+            }
+
+            Throwable error = task.getException();
+            confirmMode.set(GitConfirmMode.NONE);
+            repositoryLabel.setText("初始化失败：" + error.getMessage());
+        });
+
+        Thread thread = new Thread(task);
+        thread.setDaemon(true);
+        thread.start();
     }
     private void commit(){
         if (writing.get() || refreshing.get() || repositoryRoot == null) {

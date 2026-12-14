@@ -8,12 +8,25 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 public class GitService {
+    private static final Set<Path> trustedRepositories = ConcurrentHashMap.newKeySet();
+    public static void trustRepository(Path root) {
+        trustedRepositories.add(root.toAbsolutePath().normalize());
+    }
     public static GitCommandResult runGitCommand(Path workDir, String...args)
             throws IOException,InterruptedException {
         List<String> command = new ArrayList<>();
         command.add("git");
+
+        Path normalizedDir = workDir.toAbsolutePath().normalize();
+        if (trustedRepositories.contains(normalizedDir)) {
+            command.add("-c");
+            command.add("safe.directory=" + normalizedDir.toString().replace('\\', '/'));
+        }
+
         for (String arg : args){
             command.add(arg);
         }
@@ -45,15 +58,50 @@ public class GitService {
             }
         }
     }
-    public static Path findRepositoryRoot(Path workDir)
+    public static GitRepositoryResult inspectRepository(Path workDir)
             throws IOException, InterruptedException {
         GitCommandResult result = runGitCommand(
                 workDir, "rev-parse", "--show-toplevel"
         );
-        if(!result.isSuccess()){
-            return null;
+
+        if (result.isSuccess()) {
+            Path root = Path.of(result.getOutput().stripTrailing());
+
+            return new GitRepositoryResult(GitRepositoryState.READY,root,"");
         }
-        return Path.of(result.getOutput().stripTrailing());
+
+        String message = result.getOutput().strip();
+        if(message.contains("dubious ownership")){
+            return new GitRepositoryResult(GitRepositoryState.DUBIOUS_OWNERSHIP,null,message);
+        }
+        if(message.contains("not a git repository")){
+            return new GitRepositoryResult(GitRepositoryState.NOT_REPOSITORY,null,message);
+        }
+        return new GitRepositoryResult(GitRepositoryState.ERROR, null, message);
+    }
+    public static void initRepository(Path workDir)
+            throws IOException, InterruptedException {
+        GitRepositoryResult result = inspectRepository(workDir);
+        if (result.getState() != GitRepositoryState.NOT_REPOSITORY) {
+            throw new IOException("当前目录不允许初始化 Git 仓库");
+        }
+
+        Path gitPath = workDir.resolve(".git");
+        if (!Files.notExists(gitPath, LinkOption.NOFOLLOW_LINKS)) {
+            throw new IOException("目录中已存在 .git 或无法确认其状态");
+        }
+
+        GitCommandResult initResult = runGitCommand(
+                workDir,"init", "-b","main"
+        );
+        if(!initResult.isSuccess()){
+            throw new IOException(initResult.getOutput());
+        }
+    }
+    public static Path findRepositoryRoot(Path workDir)
+            throws IOException, InterruptedException {
+        GitRepositoryResult result = inspectRepository(workDir);
+        return result.isReady() ? result.getRepositoryRoot() : null;
     }
     public static String getCurrentBranch(Path workDir)
             throws IOException, InterruptedException {
@@ -101,15 +149,16 @@ public class GitService {
     }
     public static GitStatus getStatus(Path workDir)
             throws IOException, InterruptedException {
-        Path root = findRepositoryRoot(workDir);
-        if(root == null){
-            return null;
+        GitRepositoryResult result = inspectRepository(workDir);
+        if (!result.isReady()) {
+            return new GitStatus(result, "", List.of());
         }
 
+        Path root = result.getRepositoryRoot();
         String branch = getCurrentBranch(root);
         List<GitFileStatus> files = getFileStatuses(root);
 
-        return new GitStatus(root,branch,files);
+        return new GitStatus(result,branch,files);
     }
     private static String diffBase(Path root) throws IOException, InterruptedException {
         GitCommandResult head = runGitCommand(root, "rev-parse", "--verify", "--quiet", "HEAD");
