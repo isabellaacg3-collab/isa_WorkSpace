@@ -1,6 +1,10 @@
-# isa Workspace V1.2.1
+# isa Workspace V1.2.2
 
 isa Workspace 是一个 Windows 桌面工作台，用于在移动 SSD 上组织工作区和本地文件、目录的关联。界面入口为 `WorkspaceFx`，工作区及资源索引存储在 SQLite 中。V1 的设计见 [移动工作区架构](doc/V1/V1_Goal.txt)。
+
+## V1.2.2 便携启动
+
+双击便携目录中的 `isa Workspace.exe`。在左侧展开“本地管理”可进入本地绑定、Git 和 Git 历史占位页。菜单即时展开或收起。顶栏提供关于页面和设置占位按钮。详见 [1.2.2](doc/V1/1.2.2.txt)、[1.4](doc/V1/1.4.txt) 和 [1.5](doc/V1/1.5.txt)。
 
 ## V1.2.1 更新
 
@@ -10,7 +14,7 @@ Git 页面支持确认后初始化本地仓库，并可在出现所有权异常�
 
 ## 1.2 本地 Git 变更管理（已收官）
 
-在单窗口左侧选择 Git，查看当前工作区绑定目录的仓库、分支和文件状态。使用 Git 功能时，系统 PATH 中需有可执行的 git 命令。
+在左侧展开“本地管理”并选择 Git，查看当前工作区绑定目录的仓库、分支和文件状态。使用 Git 功能时，系统 PATH 中需有可执行的 git 命令。
 
 - 查看文件 Diff，逐个暂存或取消暂存。
 - 提交前预览暂存内容。执行本地提交前再次校验暂存区指纹，若内容已变化，请刷新后重新确认。
@@ -50,13 +54,16 @@ $javafx = 'X:\path\to\javafx-sdk-21.0.13'
 
 应用从 JAR 所在目录读取 `workspace.db`，所以此命令使用 `build\workspace.db`。首次启动时可点击「新建工作区」初始化数据库；如需用现有数据验证，可将已关闭应用的数据库副本放在 JAR 旁边。
 
-## 源码与便携目录
+## Windows x64 便携镜像
 
-- 移动盘上的 `Java\Project\isa Workspace` 是源码目录，含 `src`、`doc` 和构建脚本。
-- 移动盘根目录下的 `isa-workspace-portable` 是独立的部署目录，包含 `jdk`、`javafx`、`lib`、`isa-workspace.jar`、`启动工作台.cmd` 和运行数据 `workspace.db`。可在该目录用以下命令直接启动，无需配置系统 Java：
+在源码根目录用 PowerShell 7 执行以下命令。沿用上面的 JDK 21、JavaFX SDK 和 SQLite JDBC 依赖。每次指定新的输出位置，脚本会拒绝覆盖已有镜像。
 
 ```powershell
-& '.\jdk\bin\java.exe' --module-path '.\javafx\lib' --add-modules javafx.controls -cp '.\isa-workspace.jar;.\lib\sqlite-jdbc-3.54.1.0.jar' WorkspaceFx
+.\package.ps1 -JdkHome $jdk -JavaFxHome $javafx -Version 1.2.2 -Destination .\dist\1.2.2
 ```
 
-更新便携包时，先关闭工作台，备份部署目录的 `workspace.db`，再用构建生成的 JAR 替换部署目录的同名 JAR。数据库保留在部署目录。
+脚本在临时目录调用 build.ps1 并用 jpackage 生成应用。将输出目录下 isa Workspace 文件夹中的 EXE、app 和 runtime 一起部署。运行时无需预装 Java。Git 和 Agent 继续使用外部工具。
+
+升级前退出程序并备份现有程序和数据库。整套替换这三个程序组件，保留 EXE 同级的 workspace.db。不要把数据库放入 app，也不要复制测试库。EXE 按自身位置解析数据根目录，直接运行 JAR 时仍以 JAR 所在目录为准。
+
+1.2.2 验收期间保留原 jdk、javafx、lib、根目录 isa-workspace.jar 和启动工作台.cmd。退出新版后运行该脚本即可使用 1.2.1 和当前数据。

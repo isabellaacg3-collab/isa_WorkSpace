@@ -598,19 +598,43 @@ public class WorkspaceFx extends Application {
             }
         });
         Button resourcePageButton = new Button("资源管理");
+        Button localManagementButton = new Button("本地管理");
         Button boundPageButton = new Button("本地绑定");
         Button gitPageButton = new Button("Git");
-        for (Button navigationButton : List.of(resourcePageButton, boundPageButton, gitPageButton)) {
+        Button gitHistoryPageButton = new Button("Git 历史");
+        for (Button navigationButton : List.of(resourcePageButton, localManagementButton,boundPageButton, gitPageButton, gitHistoryPageButton)){
             navigationButton.setMaxWidth(Double.MAX_VALUE);
         }
-        VBox navigation = new VBox(12, resourcePageButton, boundPageButton, gitPageButton);
+        VBox localMenu = new VBox(8, boundPageButton,gitPageButton,gitHistoryPageButton);
+        VBox navigation = new VBox(12, resourcePageButton, localManagementButton ,localMenu);
+
+        localMenu.setVisible(false);
+        localMenu.managedProperty().bind(localMenu.visibleProperty());
+        localManagementButton.setOnAction(event -> {
+            localMenu.setVisible(!localMenu.isVisible());
+        });
 
         BorderPane content = new BorderPane();
         content.setTop(resourceActions);
         content.setCenter(resourcePage);
 
         BorderPane root = new BorderPane();
-        root.setTop(workspaceActions);
+
+        Button settingsButton = new Button("设置");
+        Button aboutButton = new Button("关于");
+        settingsButton.setDisable(true);
+
+        HBox softwareActions = new HBox(12, settingsButton, aboutButton);
+        softwareActions.setAlignment(Pos.CENTER_RIGHT);
+        VBox topArea = new VBox(8,softwareActions,workspaceActions);
+        VBox aboutPage = new VBox(12,
+                new Label("isa Workspace"),
+                new Label("Version 1.2.2"),
+                new Label("Developer: isa.ss")
+        );
+        aboutPage.setAlignment(Pos.CENTER);
+
+        root.setTop(topArea);
         root.setLeft(navigation);
         root.setCenter(content);
         root.setBottom(label);
@@ -626,6 +650,14 @@ public class WorkspaceFx extends Application {
         gitPageButton.setOnAction(event -> {
             content.setTop(gitPage.getActions());
             content.setCenter(gitPage);
+        });
+        gitHistoryPageButton.setOnAction(event -> {
+            content.setTop(null);
+            content.setCenter(new Label("Git 历史功能将在 1.3 版本提供"));
+        });
+        aboutButton.setOnAction(event ->{
+            content.setTop(null);
+            content.setCenter(aboutPage);
         });
 
         Scene scene = new Scene(root, 1280, 720);
@@ -806,6 +838,12 @@ public class WorkspaceFx extends Application {
     }
 
     private static Path resolveWorkspaceRoot() throws URISyntaxException {
+        // jpackage puts the JAR under app/, but workspace.db stays beside the launcher.
+        String launcher = System.getProperty("jpackage.app-path");
+        if (launcher != null && !launcher.isBlank()) {
+            return Path.of(launcher).toAbsolutePath().normalize().getParent();
+        }
+
         Path codeLocation = Path.of(
                 WorkspaceFx.class.getProtectionDomain()
                         .getCodeSource()
