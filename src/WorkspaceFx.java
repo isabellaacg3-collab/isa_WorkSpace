@@ -29,6 +29,10 @@ import javafx.scene.layout.Region;
 import javafx.beans.binding.Bindings;
 import javafx.concurrent.Task;
 
+import javafx.scene.canvas.Canvas;
+import javafx.scene.canvas.GraphicsContext;
+import javafx.scene.paint.Color;
+
 public class WorkspaceFx extends Application {
     @Override
     public void start(Stage stage) throws URISyntaxException {
@@ -588,13 +592,17 @@ public class WorkspaceFx extends Application {
         SplitPane boundPage = previewPage("绑定目录", boundDirectory, boundPreview);
 
         GitPage gitPage = new GitPage();
+        GitHistoryPage gitHistoryPage = new GitHistoryPage();
         gitPage.setWorkDir(null);
+        gitHistoryPage.setWorkDir(null);
         boundFolder.addListener((observable, previous, selected) -> {
             if (selected == null) {
                 gitPage.setWorkDir(null);
+                gitHistoryPage.setWorkDir(null);
             } else {
                 Path workDir = selected.resolvePath(databaseFile.getParent());
                 gitPage.setWorkDir(workDir);
+                gitHistoryPage.setWorkDir(workDir);
             }
         });
         Button resourcePageButton = new Button("资源管理");
@@ -653,7 +661,7 @@ public class WorkspaceFx extends Application {
         });
         gitHistoryPageButton.setOnAction(event -> {
             content.setTop(null);
-            content.setCenter(new Label("Git 历史功能将在 1.3 版本提供"));
+            content.setCenter(gitHistoryPage);
         });
         aboutButton.setOnAction(event ->{
             content.setTop(null);

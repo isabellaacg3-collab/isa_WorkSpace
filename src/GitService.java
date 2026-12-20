@@ -115,8 +115,9 @@ public class GitService {
     }
     public static List<GitFileStatus> getFileStatuses(Path workDir)
             throws IOException, InterruptedException {
-        GitCommandResult result = runGitCommand(workDir, "--no-optional-locks",
-                "status", "--porcelain=v1", "-z", "--renames");
+        GitCommandResult result = runGitCommand(
+                workDir, "--no-optional-locks", "status", "--porcelain=v1", "-z", "--renames"
+        );
         if (!result.isSuccess()) {
             throw new IOException(result.getOutput());
         }
@@ -161,7 +162,9 @@ public class GitService {
         return new GitStatus(result,branch,files);
     }
     private static String diffBase(Path root) throws IOException, InterruptedException {
-        GitCommandResult head = runGitCommand(root, "rev-parse", "--verify", "--quiet", "HEAD");
+        GitCommandResult head = runGitCommand(
+                root, "rev-parse", "--verify", "--quiet", "HEAD"
+        );
         if (head.isSuccess()) {
             return head.getOutput().strip();
         }
@@ -169,7 +172,9 @@ public class GitService {
             throw new IOException(head.getOutput());
         }
         // An unborn branch compares against the empty tree in this repository's hash format.
-        GitCommandResult empty = runGitCommand(root, "hash-object", "-t", "tree", "--stdin");
+        GitCommandResult empty = runGitCommand(
+                root, "hash-object", "-t", "tree", "--stdin"
+        );
         if (!empty.isSuccess()) {
             throw new IOException(empty.getOutput());
         }
@@ -224,7 +229,9 @@ public class GitService {
     }
     public static String getIndexTree(Path root)
             throws IOException, InterruptedException {
-        GitCommandResult result = runGitCommand(root, "write-tree");
+        GitCommandResult result = runGitCommand(
+                root, "write-tree"
+        );
 
         if (!result.isSuccess()) {
             throw new IOException(result.getOutput());
@@ -308,8 +315,9 @@ public class GitService {
         }
 
         // A missing directory or submodule can still match entries in the index.
-        GitCommandResult indexed = runGitCommand(actualRoot, "--literal-pathspecs",
-                "ls-files", "--stage", "-z", "--", path);
+        GitCommandResult indexed = runGitCommand(
+                actualRoot, "--literal-pathspecs", "ls-files", "--stage", "-z", "--", path
+        );
         if (!indexed.isSuccess()) {
             throw new IOException(indexed.getOutput());
         }
@@ -320,10 +328,47 @@ public class GitService {
             throw new IOException("目标不是单个普通文件");
         }
 
-        GitCommandResult result = runGitCommand(actualRoot, "--literal-pathspecs",
-                stage ? "add" : "reset", "--", path);
+        GitCommandResult result = runGitCommand(
+                actualRoot, "--literal-pathspecs", stage ? "add" : "reset", "--", path
+        );
         if (!result.isSuccess()) {
             throw new IOException(result.getOutput());
         }
+    }
+    private static GitCommit parseCommit(String line) {
+        String[] values = line.split("\t", 6);
+        if(values.length != 6){
+            return null;
+        }
+
+        List<String> parents;
+        if (values[3].isEmpty()) {
+            parents = List.of();
+        } else {
+            parents = List.of(values[3].split(" "));
+        }
+
+        return new GitCommit(values[0],values[1],values[2],values[5],parents,values[4]);
+    }
+    public static List<GitCommit> getCommitHistory(Path workDir)
+            throws IOException, InterruptedException {
+        GitCommandResult result = runGitCommand(
+                workDir,"log","--all","--topo-order","-50","--format=%H%x09%an%x09%aI%x09%P%x09%D%x09%s"
+        );
+        if (!result.isSuccess()) {
+            throw new IOException(result.getOutput());
+        }
+
+        String output = result.getOutput();
+        List<GitCommit> commits = new ArrayList<>();
+        String[] lines = output.split("\\R");
+        for (String line : lines) {
+            GitCommit commit = parseCommit(line);
+            if(commit != null){
+                commits.add(commit);
+            }
+        }
+
+        return commits;
     }
 }
