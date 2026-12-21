@@ -16,16 +16,26 @@ foreach ($file in @($javac, $jar, (Join-Path $javafxLib 'javafx.controls.jar'), 
 }
 
 $buildDir = Join-Path $PSScriptRoot 'build'
-$classes = Join-Path $buildDir 'classes'
+$classes = Join-Path $buildDir ("classes-" + [guid]::NewGuid())
 $artifact = Join-Path $buildDir 'isa-workspace.jar'
-$sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -File -Filter '*.java' |
-    Sort-Object Name | ForEach-Object { $_.FullName })
+$sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -File -Filter '*.java' -Recurse |
+    Sort-Object FullName | ForEach-Object { $_.FullName })
 
-$null = New-Item -ItemType Directory -Path $classes -Force
-& $javac --release 21 -encoding UTF-8 --module-path $javafxLib --add-modules javafx.controls -classpath $sqlite -d $classes @sources
-if ($LASTEXITCODE -ne 0) { throw "javac failed (exit $LASTEXITCODE)." }
+try {
+    $null = New-Item -ItemType Directory -Path $classes -Force
+    & $javac --release 21 -encoding UTF-8 --module-path $javafxLib --add-modules javafx.controls -classpath $sqlite -d $classes @sources
+    if ($LASTEXITCODE -ne 0) { throw "javac failed (exit $LASTEXITCODE)." }
 
-& $jar --create --file $artifact -C $classes .
-if ($LASTEXITCODE -ne 0) { throw "jar failed (exit $LASTEXITCODE)." }
+    & $jar --create --file $artifact -C $classes .
+    if ($LASTEXITCODE -ne 0) { throw "jar failed (exit $LASTEXITCODE)." }
+} finally {
+    if ((Test-Path -LiteralPath $classes) -and
+        (Resolve-Path -LiteralPath $classes).Path -eq $classes -and
+        (Split-Path $classes -Parent) -eq $buildDir -and
+        !(Get-Item -LiteralPath $classes).LinkType -and
+        !(Get-ChildItem -LiteralPath $classes -Recurse -Force -Attributes ReparsePoint)) {
+        Remove-Item -LiteralPath $classes -Recurse -Force
+    }
+}
 
 Write-Output $artifact

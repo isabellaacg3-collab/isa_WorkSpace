@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$JdkHome,
     [Parameter(Mandatory=$true)][string]$JavaFxHome,
-    [string]$Version = '1.3',
+    [string]$Version = '1.3.1',
     [string]$Destination = (Join-Path $PSScriptRoot 'dist')
 )
 $ErrorActionPreference = 'Stop'
@@ -22,7 +22,7 @@ try {
     $options = @(
         '--type','app-image','--name','isa Workspace','--app-version',$Version,
         '--input',"$work\input",'--dest',"$work\out",
-        '--main-jar','isa-workspace.jar','--main-class','WorkspaceFx',
+        '--main-jar','isa-workspace.jar','--main-class','app.WorkspaceFx',
         '--module-path',"$JdkHome\jmods;$JavaFxHome\lib",
         '--add-modules','javafx.controls,java.sql,jdk.unsupported,jdk.charsets,jdk.localedata',
         '--java-options','--add-modules=javafx.controls,java.sql,jdk.unsupported'

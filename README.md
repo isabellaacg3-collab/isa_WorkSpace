@@ -1,6 +1,10 @@
-# isa Workspace V1.3
+# isa Workspace V1.3.1
 
-isa Workspace 是一个 Windows 桌面工作台，用于在移动 SSD 上组织工作区和本地文件、目录的关联。界面入口为 `WorkspaceFx`，工作区及资源索引存储在 SQLite 中。V1 的设计见 [移动工作区架构](doc/V1/V1_Goal.txt)。
+isa Workspace 是一个 Windows 桌面工作台，用于在移动 SSD 上组织工作区和本地文件、目录的关联。界面入口为 `app.WorkspaceFx`，工作区及资源索引存储在 SQLite 中。V1 的设计见 [移动工作区架构](doc/V1/V1_Goal.txt)。
+
+## V1.3.1 工程结构
+
+[本次调整](doc/V1/1.3.1.txt) 只涉及包组织和构建入口。IDEA 中保持 src 为源码根目录，桌面入口为 `app.WorkspaceFx`，命令行入口为 `app.Main`。测试入口为 `test.GitTest` 和 `test.DatabaseTest`。请在独立测试目录运行，数据库测试会写入当前目录的 workspace-test.db。
 
 ## V1.2.2 便携启动
 
@@ -38,7 +42,7 @@ Push、Pull、Fetch 等远程功能延期至 V2。Agent 与 Git 联动保留为�
 | JavaFX SDK | 21.0.13 | 在 [Gluon JavaFX 下载页](https://gluonhq.com/products/javafx/#downloads) 选择 21.0.13、Windows、x64、SDK，解压后使用含 `lib\javafx.controls.jar` 的目录。 |
 | Xerial SQLite JDBC | 3.54.1.0 | 从 [Xerial 发布页](https://github.com/xerial/sqlite-jdbc/releases/tag/3.54.1.0) 下载 `sqlite-jdbc-3.54.1.0.jar`（也可从 Maven Central 获取 `org.xerial:sqlite-jdbc:3.54.1.0`），放入源码根目录下的 `lib`。 |
 
-已有便携包时，也可以直接使用它的 `jdk` 和 `javafx` 目录，并把 `lib\sqlite-jdbc-3.54.1.0.jar` 复制到源码目录对应位置。依赖和构建产物不随 Git 提交。
+已有便携包时，也可以直接使用它的 `jdk` 和 `javafx` 目录，并把便携版 `app\sqlite-jdbc-3.54.1.0.jar` 复制到源码目录的 `lib` 下。依赖和构建产物不随 Git 提交。
 
 ## 从源码构建和启动
 
@@ -49,7 +53,7 @@ $jdk = 'X:\path\to\jdk'
 $javafx = 'X:\path\to\javafx-sdk-21.0.13'
 .\build.ps1 -JdkHome $jdk -JavaFxHome $javafx
 
-& "$jdk\bin\java.exe" --module-path "$javafx\lib" --add-modules javafx.controls -cp ".\build\isa-workspace.jar;.\lib\sqlite-jdbc-3.54.1.0.jar" WorkspaceFx
+& "$jdk\bin\java.exe" --module-path "$javafx\lib" --add-modules javafx.controls -cp ".\build\isa-workspace.jar;.\lib\sqlite-jdbc-3.54.1.0.jar" app.WorkspaceFx
 ```
 
 应用从 JAR 所在目录读取 `workspace.db`，所以此命令使用 `build\workspace.db`。首次启动时可点击「新建工作区」初始化数据库；如需用现有数据验证，可将已关闭应用的数据库副本放在 JAR 旁边。
@@ -59,7 +63,7 @@ $javafx = 'X:\path\to\javafx-sdk-21.0.13'
 在源码根目录用 PowerShell 7 执行以下命令。沿用上面的 JDK 21、JavaFX SDK 和 SQLite JDBC 依赖。每次指定新的输出位置，脚本会拒绝覆盖已有镜像。
 
 ```powershell
-.\package.ps1 -JdkHome $jdk -JavaFxHome $javafx -Version 1.3 -Destination .\dist\1.3
+.\package.ps1 -JdkHome $jdk -JavaFxHome $javafx -Version 1.3.1 -Destination .\dist\1.3.1
 ```
 
 脚本在临时目录调用 build.ps1 并用 jpackage 生成应用。将输出目录下 isa Workspace 文件夹中的 EXE、app 和 runtime 一起部署。运行时无需预装 Java。Git 和 Agent 继续使用外部工具。
