@@ -1,10 +1,10 @@
-# isa Workspace V1.2.2
+# isa Workspace V1.3
 
 isa Workspace 是一个 Windows 桌面工作台，用于在移动 SSD 上组织工作区和本地文件、目录的关联。界面入口为 `WorkspaceFx`，工作区及资源索引存储在 SQLite 中。V1 的设计见 [移动工作区架构](doc/V1/V1_Goal.txt)。
 
 ## V1.2.2 便携启动
 
-双击便携目录中的 `isa Workspace.exe`。在左侧展开“本地管理”可进入本地绑定、Git 和 Git 历史占位页。菜单即时展开或收起。顶栏提供关于页面和设置占位按钮。详见 [1.2.2](doc/V1/1.2.2.txt)、[1.4](doc/V1/1.4.txt) 和 [1.5](doc/V1/1.5.txt)。
+双击便携目录中的 `isa Workspace.exe`。在左侧展开“本地管理”可进入本地绑定、Git 和 Git 历史页面。菜单即时展开或收起。顶栏提供关于页面和设置占位按钮。详见 [1.2.2](doc/V1/1.2.2.txt)、[1.4](doc/V1/1.4.txt) 和 [1.5](doc/V1/1.5.txt)。
 
 ## V1.2.1 更新
 
@@ -22,7 +22,7 @@ Git 页面支持确认后初始化本地仓库，并可在出现所有权异常�
 
 ## 1.3 Git 历史与版本管理
 
-左侧新增独立的 Git 历史标签，提供提交历史和历史 Diff。提交级操作、分支管理和回退列为候选功能。
+展开“本地管理”并进入“Git 历史”。点击“刷新历史”读取所有引用可达的提交，按拓扑顺序显示关系图、短 ID、摘要、作者和日期。选中提交后点击“查看历史 Diff”，再选择文件。首次提交展示新增内容，合并提交与第一父提交比较。点击“返回”回到列表。该页面只读，分支管理和回退仍为候选功能。
 
 ## V2 服务器及多设备协同
 
@@ -59,11 +59,11 @@ $javafx = 'X:\path\to\javafx-sdk-21.0.13'
 在源码根目录用 PowerShell 7 执行以下命令。沿用上面的 JDK 21、JavaFX SDK 和 SQLite JDBC 依赖。每次指定新的输出位置，脚本会拒绝覆盖已有镜像。
 
 ```powershell
-.\package.ps1 -JdkHome $jdk -JavaFxHome $javafx -Version 1.2.2 -Destination .\dist\1.2.2
+.\package.ps1 -JdkHome $jdk -JavaFxHome $javafx -Version 1.3 -Destination .\dist\1.3
 ```
 
 脚本在临时目录调用 build.ps1 并用 jpackage 生成应用。将输出目录下 isa Workspace 文件夹中的 EXE、app 和 runtime 一起部署。运行时无需预装 Java。Git 和 Agent 继续使用外部工具。
 
 升级前退出程序并备份现有程序和数据库。整套替换这三个程序组件，保留 EXE 同级的 workspace.db。不要把数据库放入 app，也不要复制测试库。EXE 按自身位置解析数据根目录，直接运行 JAR 时仍以 JAR 所在目录为准。
 
-1.2.2 验收期间保留原 jdk、javafx、lib、根目录 isa-workspace.jar 和启动工作台.cmd。退出新版后运行该脚本即可使用 1.2.1 和当前数据。
+回滚至 1.2.2 时，先退出应用，再从备份整套恢复 EXE、app 和 runtime。保留当前数据库。

@@ -1,5 +1,6 @@
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
 
 public class GitGraphLayout {
     public static List<GitGraphRow> build(List<GitCommit> commits) {
@@ -40,8 +41,12 @@ public class GitGraphLayout {
                 lanes.remove(column);
             }
 
+            var positions = new HashMap<String, Integer>();
+            for (int i = 0; i < lanes.size(); i++) {
+                positions.put(lanes.get(i), i);
+            }
             for (String parent : parents) {
-                int targetColumn = lanes.indexOf(parent);
+                int targetColumn = positions.get(parent);
                 lines.add(new GitGraphLine(column,targetColumn));
             }
 
@@ -51,7 +56,7 @@ public class GitGraphLayout {
                 }
 
                 String target = oldLanes.get(i);
-                int newColumn = lanes.indexOf(target);
+                int newColumn = positions.get(target);
                 if (newColumn != -1) {
                     lines.add(new GitGraphLine(i, newColumn));
                 }

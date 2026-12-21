@@ -1,26 +1,25 @@
 import javafx.scene.canvas.Canvas;
 import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.control.ListCell;
-import javafx.scene.control.Label;
-import javafx.scene.layout.HBox;
+import javafx.scene.control.TableCell;
 import javafx.scene.paint.Color;
 import javafx.geometry.Pos;
 import javafx.geometry.Insets;
 
-public class GitGraphCell extends ListCell<GitGraphRow> {
+public class GitGraphCell extends TableCell<GitGraphRow, GitGraphRow> {
     private static final double ROW_HEIGHT = 40;
     private static final double COLUMN_SPACING = 24;
     private static final double PADDING = 12;
     private static final double RADIUS = 5;
 
     private final Canvas canvas = new Canvas(120, ROW_HEIGHT);
-    private final Label subjectLabel = new Label();
-    private final HBox row = new HBox(12);
 
     public GitGraphCell() {
-        row.getChildren().addAll(canvas, subjectLabel);
-        row.setAlignment(Pos.CENTER_LEFT);
+        setAlignment(Pos.CENTER_LEFT);
         setPadding(Insets.EMPTY);
+        canvas.widthProperty().bind(widthProperty());
+        canvas.widthProperty().addListener(
+                (observable, oldValue, newValue) -> redraw()
+        );
     }
     @Override
     protected void updateItem(GitGraphRow item, boolean empty) {
@@ -31,19 +30,33 @@ public class GitGraphCell extends ListCell<GitGraphRow> {
             setGraphic(null);
             return;
         }
+        redraw();
+
+        setGraphic(canvas);
+    }
+    private void redraw() {
+        GitGraphRow item = getItem();
+        if (isEmpty() || item == null || getTableView() == null) {
+            return;
+        }
 
         int index = getIndex();
+        var rows = getTableView().getItems();
+        if (rows == null || index < 0 || index >= rows.size() || rows.get(index) != item) {
+            canvas.getGraphicsContext2D().clearRect(0, 0, canvas.getWidth(), ROW_HEIGHT);
+            return;
+        }
         GitGraphRow previous = null;
         if (index > 0) {
-            previous = getListView().getItems().get(index - 1);
+            previous = rows.get(index - 1);
         }
 
         drawGraph(item,previous);
-
-        subjectLabel.setText(item.getCommit().getSubject());
-
-        setGraphic(row);
     }
+    static double requiredWidth(int lanes) {
+        return PADDING * 2 + COLUMN_SPACING * (lanes - 1);
+    }
+
     private double getX(int column) {
         return PADDING + COLUMN_SPACING * column;
     }

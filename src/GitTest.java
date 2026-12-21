@@ -1,6 +1,5 @@
 import java.io.IOException;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 
 public class GitTest {
@@ -13,5 +12,16 @@ public class GitTest {
             System.out.println(file.getWorkTreeStatus());
         }
         System.out.println("改动记录数量：" + files.size());
+
+        List<GitCommit> commits = GitService.getCommitHistory(workDir);
+        for (GitCommit commit : commits) {
+            System.out.println(commit.getHash());
+            System.out.println(commit.getAuthor());
+            System.out.println(commit.getDate());
+            System.out.println(commit.getSubject());
+            System.out.println(commit.getParents());
+            System.out.println(commit.getRefs());
+            System.out.println("--------------------");
+        }
     }
 }

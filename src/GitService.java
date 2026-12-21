@@ -41,14 +41,21 @@ public class GitService {
             }
         });
         Thread.startVirtualThread(errors);
-        try (InputStream input = process.getInputStream()) {
+        FutureTask<byte[]> stdout = new FutureTask<>(() -> {
+            try (InputStream input = process.getInputStream()) {
+                return input.readAllBytes();
+            }
+        });
+        Thread.startVirtualThread(stdout);
+        try {
             process.getOutputStream().close();
-            String output = new String(input.readAllBytes(), StandardCharsets.UTF_8);
+            String output = new String(stdout.get(), StandardCharsets.UTF_8);
             int exitCode = process.waitFor();
             String error = new String(errors.get(), StandardCharsets.UTF_8);
             if (exitCode != 0 && !error.isBlank()) {
                 output = error + output;
             }
+
             return new GitCommandResult(output, exitCode);
         } catch (ExecutionException exception) {
             throw new IOException(exception.getCause());
@@ -63,7 +70,6 @@ public class GitService {
         GitCommandResult result = runGitCommand(
                 workDir, "rev-parse", "--show-toplevel"
         );
-
         if (result.isSuccess()) {
             Path root = Path.of(result.getOutput().stripTrailing());
 
@@ -77,6 +83,7 @@ public class GitService {
         if(message.contains("not a git repository")){
             return new GitRepositoryResult(GitRepositoryState.NOT_REPOSITORY,null,message);
         }
+
         return new GitRepositoryResult(GitRepositoryState.ERROR, null, message);
     }
     public static void initRepository(Path workDir)
@@ -111,6 +118,7 @@ public class GitService {
         if(!result.isSuccess()){
             throw new IOException(result.getOutput());
         }
+
         return result.getOutput().strip();
     }
     public static List<GitFileStatus> getFileStatuses(Path workDir)
@@ -130,6 +138,7 @@ public class GitService {
             if (end < offset + 4 || output.charAt(offset + 2) != ' ') {
                 throw new IOException("Git 状态记录不完整");
             }
+
             char index = output.charAt(offset);
             char tree = output.charAt(offset + 1);
             String path = output.substring(offset + 3, end);
@@ -171,6 +180,7 @@ public class GitService {
         if (head.getExitCode() != 1) {
             throw new IOException(head.getOutput());
         }
+
         // An unborn branch compares against the empty tree in this repository's hash format.
         GitCommandResult empty = runGitCommand(
                 root, "hash-object", "-t", "tree", "--stdin"
@@ -193,7 +203,6 @@ public class GitService {
                     root, "--literal-pathspecs", "diff", "--cached", "--", filePath
             );
         };
-
         if (!result.isSuccess()) {
             throw new IOException(result.getOutput());
         }
@@ -216,7 +225,6 @@ public class GitService {
     }
     public static boolean hasStagedChanges(Path root)
             throws IOException, InterruptedException {
-
         GitCommandResult result = runGitCommand(
                 root, "diff", "--cached", "--quiet", "--"
         );
@@ -232,7 +240,6 @@ public class GitService {
         GitCommandResult result = runGitCommand(
                 root, "write-tree"
         );
-
         if (!result.isSuccess()) {
             throw new IOException(result.getOutput());
         }
@@ -247,6 +254,7 @@ public class GitService {
         if (!hasStagedChanges(root)) {
             throw new IOException("暂存区没有可提交的改动");
         }
+
         String currentTree = getIndexTree(root);
         if(expectedTree == null || !expectedTree.equals(currentTree)){
             throw new IOException("暂存区已发生变化，请重新预览");
@@ -255,7 +263,6 @@ public class GitService {
         GitCommandResult result = runGitCommand(
                 root, "commit","-m",message
         );
-
         if (!result.isSuccess()) {
             throw new IOException(result.getOutput());
         }
@@ -276,6 +283,7 @@ public class GitService {
         if (actualRoot == null || !Files.isSameFile(root, actualRoot)) {
             throw new IOException("仓库根目录已变化，请刷新");
         }
+
         GitFileStatus current = null;
         for (GitFileStatus file : getFileStatuses(root)) {
             if (file.getFilePath().equals(path)) {
@@ -321,6 +329,7 @@ public class GitService {
         if (!indexed.isSuccess()) {
             throw new IOException(indexed.getOutput());
         }
+
         String entry = indexed.getOutput();
         if (!entry.isEmpty() && (entry.startsWith("160000 ")
                 || !entry.endsWith("\t" + path + "\0")
@@ -335,40 +344,101 @@ public class GitService {
             throw new IOException(result.getOutput());
         }
     }
-    private static GitCommit parseCommit(String line) {
-        String[] values = line.split("\t", 6);
-        if(values.length != 6){
-            return null;
-        }
-
-        List<String> parents;
-        if (values[3].isEmpty()) {
-            parents = List.of();
-        } else {
-            parents = List.of(values[3].split(" "));
-        }
-
-        return new GitCommit(values[0],values[1],values[2],values[5],parents,values[4]);
-    }
     public static List<GitCommit> getCommitHistory(Path workDir)
             throws IOException, InterruptedException {
         GitCommandResult result = runGitCommand(
-                workDir,"log","--all","--topo-order","-50","--format=%H%x09%an%x09%aI%x09%P%x09%D%x09%s"
+                workDir, "log", "--all", "--topo-order", "--no-color", "--no-show-signature",
+                "--encoding=UTF-8", "-z", "--format=%H%x00%an%x00%aI%x00%P%x00%D%x00%s", "--"
         );
         if (!result.isSuccess()) {
             throw new IOException(result.getOutput());
         }
 
-        String output = result.getOutput();
+        // Preserve empty subjects and refs, including the last record.
+        String[] fields = result.getOutput().split("\0", -1);
+        if ((fields.length - 1) % 6 != 0 || !fields[fields.length - 1].isEmpty()) {
+            throw new IOException("Git 历史记录不完整");
+        }
         List<GitCommit> commits = new ArrayList<>();
-        String[] lines = output.split("\\R");
-        for (String line : lines) {
-            GitCommit commit = parseCommit(line);
-            if(commit != null){
-                commits.add(commit);
+        for (int i = 0; i < fields.length - 1; i += 6) {
+            if (!fields[i].matches("[0-9a-f]{40}|[0-9a-f]{64}")) {
+                throw new IOException("Git 提交 ID 格式异常");
             }
+            String parents = fields[i + 3];
+            commits.add(new GitCommit(fields[i], fields[i + 1], fields[i + 2], fields[i + 5],
+                    parents.isEmpty() ? List.of() : List.of(parents.split(" ")), fields[i + 4]));
+        }
+        return commits;
+    }
+
+    public static List<GitCommitFile> getCommitFiles(Path workDir, GitCommit commit)
+            throws IOException, InterruptedException {
+        GitCommandResult result;
+        if (commit.getParents().isEmpty()) {
+            result = runGitCommand(
+                    workDir, "diff-tree", "--no-commit-id", "--name-status", "-r",
+                    "--root", "-M", "-z", "--no-relative", commit.getHash(), "--"
+            );
+        } else {
+            String firstParent = commit.getParents().get(0);
+            result = runGitCommand(
+                    workDir,"diff", "--name-status", "-M", "-z", "--no-relative", firstParent, commit.getHash(), "--"
+            );
+        }
+        if (!result.isSuccess()) {
+            throw new IOException(result.getOutput());
+        }
+        if (result.getOutput().isEmpty()) {
+            return List.of();
         }
 
-        return commits;
+        String[] values = result.getOutput().split("\0");
+        List<GitCommitFile> files = new ArrayList<>();
+        int i = 0;
+        while (i < values.length) {
+            String status = values[i++];
+            int required = status.startsWith("R") ? 2 : 1;
+            if (values.length - i < required) {
+                throw new IOException("Git 文件变更记录格式异常");
+            }
+
+            String originalPath = null;
+            if (status.startsWith("R")) {
+                originalPath = values[i++];
+            }
+
+            String path = values[i++];
+
+            files.add(new GitCommitFile(status,path,originalPath));
+        }
+
+        return files;
+    }
+    public static String getCommitDiff(Path workDir, GitCommit commit, GitCommitFile file)
+            throws IOException, InterruptedException {
+        // Git reports paths from the repository root even when a subdirectory is bound.
+        GitRepositoryResult repository = inspectRepository(workDir);
+        if (!repository.isReady()) {
+            throw new IOException(repository.getMessage());
+        }
+        boolean initial = commit.getParents().isEmpty();
+        List<String> args = new ArrayList<>(List.of("--literal-pathspecs", initial ? "diff-tree" : "diff",
+                "--no-color", "--no-ext-diff", "--no-textconv", "--no-relative", "-M", "-p"));
+        if (initial) {
+            args.addAll(List.of("--no-commit-id", "-r", "--root"));
+        } else {
+            args.add(commit.getParents().getFirst());
+        }
+        args.add(commit.getHash());
+        args.add("--");
+        if (file.getOriginalPath() != null) {
+            args.add(file.getOriginalPath());
+        }
+        args.add(file.getPath());
+        GitCommandResult result = runGitCommand(repository.getRepositoryRoot(), args.toArray(String[]::new));
+        if (!result.isSuccess()) {
+            throw new IOException(result.getOutput());
+        }
+        return result.getOutput();
     }
 }

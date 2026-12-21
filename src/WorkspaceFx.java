@@ -29,9 +29,6 @@ import javafx.scene.layout.Region;
 import javafx.beans.binding.Bindings;
 import javafx.concurrent.Task;
 
-import javafx.scene.canvas.Canvas;
-import javafx.scene.canvas.GraphicsContext;
-import javafx.scene.paint.Color;
 
 public class WorkspaceFx extends Application {
     @Override
@@ -637,7 +634,7 @@ public class WorkspaceFx extends Application {
         VBox topArea = new VBox(8,softwareActions,workspaceActions);
         VBox aboutPage = new VBox(12,
                 new Label("isa Workspace"),
-                new Label("Version 1.2.2"),
+                new Label("Version 1.3"),
                 new Label("Developer: isa.ss")
         );
         aboutPage.setAlignment(Pos.CENTER);
@@ -660,7 +657,7 @@ public class WorkspaceFx extends Application {
             content.setCenter(gitPage);
         });
         gitHistoryPageButton.setOnAction(event -> {
-            content.setTop(null);
+            content.setTop(gitHistoryPage.getActions());
             content.setCenter(gitHistoryPage);
         });
         aboutButton.setOnAction(event ->{
