@@ -35,6 +35,7 @@ import javafx.scene.layout.Priority;
 import javafx.scene.layout.Region;
 import javafx.beans.binding.Bindings;
 import javafx.concurrent.Task;
+import local.LocalFilePage;
 
 
 public class WorkspaceFx extends Application {
@@ -86,14 +87,13 @@ public class WorkspaceFx extends Application {
 
         Path workspaceRoot = databaseFile.getParent();
         AssetPreview resourcePreview = new AssetPreview(workspaceRoot, "请选择资源");
-        AssetPreview boundDirectory = new AssetPreview(workspaceRoot, "请选择工作区");
+        LocalFilePage boundDirectory = new LocalFilePage();
         AssetPreview boundPreview = new AssetPreview(workspaceRoot, "请选择文件或文件夹");
-        boundDirectory.entries.getSelectionModel().selectedItemProperty()
+        boundDirectory.selectedPathProperty()
                 .addListener((observable, previous, selected) -> boundPreview.showPath(selected));
         ObjectProperty<Asset> boundFolder = new SimpleObjectProperty<>();
         assetList.getSelectionModel().selectedItemProperty()
                 .addListener((observable, previous, selected) -> resourcePreview.showAsset(selected));
-        boundFolder.addListener((observable, previous, selected) -> boundDirectory.showDirectory(selected));
 
         workspaceList.getSelectionModel().selectedItemProperty()
                 .addListener((observable, oldName, selectedName) -> {
@@ -361,7 +361,6 @@ public class WorkspaceFx extends Application {
                     Asset bound = boundFolder.get();
                     if (bound != null && bound.getPath().equals(asset.getPath())) {
                         bound.setName(newName);
-                        boundDirectory.showDirectory(bound);
                     }
                     label.setText("已重命名 " + newName);
                 } catch (SQLException exception) {
@@ -500,10 +499,10 @@ public class WorkspaceFx extends Application {
         );
         resourceActions.setAlignment(Pos.CENTER_LEFT);
 
-        Button chooseBoundFolderButton = new Button("指定目录");
-        Button openBoundFolderButton = new Button("打开");
-        Button renameBoundFolderButton = new Button("重命名");
-        Button unbindFolderButton = new Button("解除绑定");
+        MenuItem chooseBoundFolderButton = new MenuItem("指定目录");
+        MenuItem openBoundFolderButton = new MenuItem("打开");
+        MenuItem renameBoundFolderButton = new MenuItem("重命名");
+        MenuItem unbindFolderButton = new MenuItem("解除绑定");
 
         openBoundFolderButton.disableProperty().bind(
                 boundFolder.isNull()
@@ -588,8 +587,19 @@ public class WorkspaceFx extends Application {
             }
         });
 
-        HBox boundActions = new HBox(12, chooseBoundFolderButton, openBoundFolderButton,
-                renameBoundFolderButton, unbindFolderButton, openBoundAgentButton);
+        MenuButton bindingMenu = new MenuButton(
+                "绑定操作", null,
+                chooseBoundFolderButton,
+                openBoundFolderButton,
+                renameBoundFolderButton,
+                unbindFolderButton
+        );
+
+        HBox boundActions = new HBox(
+                12, bindingMenu,
+                boundDirectory.getActions(),
+                openBoundAgentButton
+        );
         boundActions.setAlignment(Pos.CENTER_LEFT);
 
         SplitPane resourcePage = previewPage("资源列表", assetList, resourcePreview);
@@ -603,10 +613,12 @@ public class WorkspaceFx extends Application {
             if (selected == null) {
                 gitPage.setWorkDir(null);
                 gitHistoryPage.setWorkDir(null);
+                boundDirectory.setRootDirectory(null);
             } else {
                 Path workDir = selected.resolvePath(databaseFile.getParent());
                 gitPage.setWorkDir(workDir);
                 gitHistoryPage.setWorkDir(workDir);
+                boundDirectory.setRootDirectory(workDir);
             }
         });
         Button resourcePageButton = new Button("资源管理");
