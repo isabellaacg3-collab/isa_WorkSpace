@@ -1,6 +1,14 @@
-# isa Workspace V1.3.1
+# isa Workspace V1.4
 
 isa Workspace 是一个 Windows 桌面工作台，用于在移动 SSD 上组织工作区和本地文件、目录的关联。界面入口为 `app.WorkspaceFx`，工作区及资源索引存储在 SQLite 中。V1 的设计见 [移动工作区架构](doc/V1/V1_Goal.txt)。
+
+## V1.4 轻量化文件管理
+
+在“本地管理 → 本地绑定”中选中目录后点击“进入”，用“返回上一级”回到父目录。浏览范围限于绑定目录，不跟随符号链接或 Junction。单击条目可在右侧预览。
+
+“新建”支持文件夹和 TXT。“删除”会永久删除磁盘上的普通 TXT 或空文件夹，确认前请核对完整路径。删除不会经过回收站。
+
+“导入文件”优先打开下载目录，也可选择其他位置。后台复制保留源文件，遇同名目标即停止。导入期间请等待完成再关闭窗口，切换工作区会请求中止尚未完成的复制。详见 [1.4 说明](doc/V1/1.4.txt)。
 
 ## V1.3.1 工程结构
 
@@ -63,7 +71,7 @@ $javafx = 'X:\path\to\javafx-sdk-21.0.13'
 在源码根目录用 PowerShell 7 执行以下命令。沿用上面的 JDK 21、JavaFX SDK 和 SQLite JDBC 依赖。每次指定新的输出位置，脚本会拒绝覆盖已有镜像。
 
 ```powershell
-.\package.ps1 -JdkHome $jdk -JavaFxHome $javafx -Version 1.3.1 -Destination .\dist\1.3.1
+.\package.ps1 -JdkHome $jdk -JavaFxHome $javafx -Version 1.4 -Destination .\dist\1.4
 ```
 
 脚本在临时目录调用 build.ps1 并用 jpackage 生成应用。将输出目录下 isa Workspace 文件夹中的 EXE、app 和 runtime 一起部署。运行时无需预装 Java。Git 和 Agent 继续使用外部工具。

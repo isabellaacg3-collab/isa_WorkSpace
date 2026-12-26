@@ -36,6 +36,7 @@ import javafx.scene.layout.Region;
 import javafx.beans.binding.Bindings;
 import javafx.concurrent.Task;
 import local.LocalFilePage;
+import local.LocalDirectory;
 
 
 public class WorkspaceFx extends Application {
@@ -90,7 +91,7 @@ public class WorkspaceFx extends Application {
         LocalFilePage boundDirectory = new LocalFilePage();
         AssetPreview boundPreview = new AssetPreview(workspaceRoot, "请选择文件或文件夹");
         boundDirectory.selectedPathProperty()
-                .addListener((observable, previous, selected) -> boundPreview.showPath(selected));
+                .addListener((observable, previous, selected) -> boundPreview.showPath(boundDirectory.currentDirectory(), selected));
         ObjectProperty<Asset> boundFolder = new SimpleObjectProperty<>();
         assetList.getSelectionModel().selectedItemProperty()
                 .addListener((observable, previous, selected) -> resourcePreview.showAsset(selected));
@@ -653,7 +654,7 @@ public class WorkspaceFx extends Application {
         VBox topArea = new VBox(8,softwareActions,workspaceActions);
         VBox aboutPage = new VBox(12,
                 new Label("isa Workspace"),
-                new Label("Version 1.3.1"),
+                new Label("Version 1.4"),
                 new Label("Developer: isa.ss")
         );
         aboutPage.setAlignment(Pos.CENTER);
@@ -687,6 +688,12 @@ public class WorkspaceFx extends Application {
         Scene scene = new Scene(root, 1280, 720);
 
         stage.setTitle("isa Workspace");
+        stage.setOnCloseRequest(event -> {
+            if (boundDirectory.isImporting()) {
+                event.consume();
+                label.setText("文件正在导入，请等待操作完成后再关闭窗口");
+            }
+        });
         stage.setScene(scene);
         stage.show();
         button.fire();
@@ -710,7 +717,7 @@ public class WorkspaceFx extends Application {
         private final Label details = new Label();
         private final ListView<Path> entries = new ListView<>();
         private final TextArea textPreview = new TextArea();
-        private Task<String> currentTextTask;
+        private Task<?> currentPreviewTask;
 
         AssetPreview(Path root, String emptyMessage) {
             super(6);
@@ -760,17 +767,17 @@ public class WorkspaceFx extends Application {
                     return  readTextPreview(path);
                 }
             };
-            currentTextTask = task;
+            currentPreviewTask = task;
 
             task.setOnSucceeded(event -> {
-                if (task != currentTextTask) {
+                if (task != currentPreviewTask) {
                     return;
                 }
 
                 textPreview.setText(task.getValue());
             });
             task.setOnFailed(event -> {
-                if(task != currentTextTask){
+                if(task != currentPreviewTask){
                     return;
                 }
 
@@ -782,10 +789,10 @@ public class WorkspaceFx extends Application {
             thread.start();
         }
         private void clearPreview() {
-            if (currentTextTask != null) {
-                currentTextTask.cancel();
+            if (currentPreviewTask != null) {
+                currentPreviewTask.cancel();
             }
-            currentTextTask = null;
+            currentPreviewTask = null;
             entries.getSelectionModel().clearSelection();
             entries.getItems().clear();
             entries.setVisible(false);
@@ -794,37 +801,60 @@ public class WorkspaceFx extends Application {
             details.setText(emptyMessage);
         }
 
-        void showDirectory(Asset asset) {
-            showAsset(asset, true);
-        }
-
         void showAsset(Asset asset) {
-            showAsset(asset, false);
-        }
-
-        private void showAsset(Asset asset, boolean directoryOnly) {
             clearPreview();
-            if (asset == null) {
-                return;
-            }
+            if (asset == null) return;
             try {
-                Path path = asset.resolvePath(root).toAbsolutePath().normalize();
-                if (directoryOnly && !Files.isDirectory(path)) {
-                    details.setText("名称：" + asset.getName() + "\n路径：" + path
-                            + "\n绑定目录不存在、不是目录或无法访问");
-                    return;
-                }
-                showDetails(path, asset.getName());
+                showDetails(asset.resolvePath(root).toAbsolutePath().normalize(), asset.getName());
             } catch (InvalidPathException exception) {
                 details.setText("名称：" + asset.getName() + "\n路径格式无效：" + asset.getPath());
             }
         }
 
-        void showPath(Path path) {
+        private record Preview(String type, String text, List<Path> children) {}
+
+        void showPath(LocalDirectory directory, Path path) {
             clearPreview();
-            if (path != null) {
-                showDetails(path, path.getFileName().toString());
-            }
+            if (path == null || directory == null) return;
+            String name = path.getFileName().toString();
+            String info = "名称：" + name + "\n路径：" + path;
+            details.setText(info + "\n正在读取……");
+            var task = new Task<Preview>() {
+                @Override
+                protected Preview call() throws IOException {
+                    var attributes = directory.entry(path);
+                    if (attributes.isDirectory()) {
+                        return new Preview("文件夹", null, directory.list(path));
+                    }
+                    int dot = name.lastIndexOf('.');
+                    String type = dot > 0 && dot < name.length() - 1 ? name.substring(dot) : "文件";
+                    if (!type.equalsIgnoreCase(".txt")) return new Preview(type, null, null);
+                    int limit = 1024 * 1024;
+                    byte[] bytes = directory.readText(path, limit);
+                    String text = bytes.length > limit ? "文件过大，暂不支持预览"
+                            : java.nio.charset.StandardCharsets.UTF_8.newDecoder()
+                                    .decode(java.nio.ByteBuffer.wrap(bytes)).toString();
+                    return new Preview(type, text, null);
+                }
+            };
+            currentPreviewTask = task;
+            task.setOnSucceeded(event -> {
+                if (task != currentPreviewTask) return;
+                Preview result = task.getValue();
+                details.setText(info + "\n类型：" + result.type());
+                if (result.children() != null) {
+                    entries.setPlaceholder(new Label("空文件夹"));
+                    entries.getItems().setAll(result.children());
+                    entries.setVisible(true);
+                } else if (result.text() != null) {
+                    textPreview.setText(result.text());
+                    textPreview.setVisible(true);
+                }
+            });
+            task.setOnFailed(event -> {
+                if (task == currentPreviewTask) details.setText(info + "\n无法预览：" + task.getException().getMessage());
+            });
+            Thread.startVirtualThread(task);
         }
 
         private void showDetails(Path path, String name) {

@@ -1,7 +1,7 @@
 param(
     [Parameter(Mandatory=$true)][string]$JdkHome,
     [Parameter(Mandatory=$true)][string]$JavaFxHome,
-    [string]$Version = '1.3.1',
+    [string]$Version = '1.4',
     [string]$Destination = (Join-Path $PSScriptRoot 'dist')
 )
 $ErrorActionPreference = 'Stop'
